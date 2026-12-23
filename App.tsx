@@ -85,6 +85,7 @@ export default function App() {
   const [orderBusy, setOrderBusy] = useState(false);
   const [products, setProducts] = useState<Product[]>(defaultProducts);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [showOwnerDashboard, setShowOwnerDashboard] = useState(false);
   const [adminBusy, setAdminBusy] = useState(false);
   const [adminName, setAdminName] = useState('');
   const [adminDetail, setAdminDetail] = useState('');
@@ -256,6 +257,10 @@ export default function App() {
       setShowAuth(false);
       setAuthPassword('');
       setOrdersError('');
+      const signedInAsOwner = session.email?.trim().toLowerCase() === ownerEmail;
+      if (signedInAsOwner && !pendingCheckout) {
+        setShowOwnerDashboard(true);
+      }
       if (pendingCheckout) {
         setPendingCheckout(false);
         await submitOrder(session);
@@ -378,12 +383,13 @@ export default function App() {
               <TouchableOpacity
                 style={styles.accountButton}
                 onPress={() => {
-                  if (authUser) signOut();
+                  if (isOwner) setShowOwnerDashboard(true);
+                  else if (authUser) signOut();
                   else { setAuthMode('signIn'); setAuthError(''); setShowAuth(true); }
                 }}
               >
                 <Text style={styles.accountIcon}>♙</Text>
-                <Text style={styles.accountText}>{authUser ? 'Sign out' : 'Login'}</Text>
+                <Text style={styles.accountText}>{isOwner ? 'Owner dashboard' : authUser ? 'Sign out' : 'Login'}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.headerCart}
@@ -402,13 +408,14 @@ export default function App() {
               <TouchableOpacity
                 style={styles.mobileAccountButton}
                 onPress={() => {
-                  if (authUser) signOut();
+                  if (isOwner) setShowOwnerDashboard(true);
+                  else if (authUser) signOut();
                   else { setAuthMode('signIn'); setAuthError(''); setShowAuth(true); }
                 }}
-                accessibilityLabel={authUser ? 'Sign out' : 'Sign in'}
+                accessibilityLabel={isOwner ? 'Owner dashboard' : authUser ? 'Sign out' : 'Sign in'}
               >
                 <Text style={styles.accountIcon}>♙</Text>
-                <Text style={styles.mobileAccountText}>{authUser ? 'Sign out' : 'Login'}</Text>
+                <Text style={styles.mobileAccountText}>{isOwner ? 'Admin' : authUser ? 'Sign out' : 'Login'}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.headerCart}
@@ -674,6 +681,50 @@ export default function App() {
         </View>
       )}
       <Modal
+        visible={showOwnerDashboard}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowOwnerDashboard(false)}
+      >
+        <View style={styles.ownerBackdrop}>
+          <View style={styles.ownerDashboard}>
+            <View style={styles.ownerHeader}>
+              <View>
+                <Text style={styles.ownerEyebrow}>OWNER DASHBOARD</Text>
+                <Text style={styles.ownerTitle}>Apna Dukaan</Text>
+              </View>
+              <TouchableOpacity style={styles.ownerClose} onPress={() => setShowOwnerDashboard(false)}>
+                <Text style={styles.modalCloseText}>×</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.ownerStats}>
+              <View style={styles.ownerStat}><Text style={styles.ownerStatValue}>{products.length}</Text><Text style={styles.ownerStatLabel}>Items</Text></View>
+              <View style={styles.ownerStat}><Text style={styles.ownerStatValue}>{recentOrders.length}</Text><Text style={styles.ownerStatLabel}>Recent orders</Text></View>
+            </View>
+            <TouchableOpacity style={styles.ownerAddButton} onPress={() => { setShowOwnerDashboard(false); setShowAdmin(true); }}>
+              <Text style={styles.ownerAddButtonText}>＋ Add new item</Text>
+            </TouchableOpacity>
+            <ScrollView style={styles.ownerProductList} showsVerticalScrollIndicator={false}>
+              {products.map((product) => (
+                <View key={product.id} style={styles.ownerProductRow}>
+                  <Text style={styles.ownerProductEmoji}>{product.emoji}</Text>
+                  <View style={styles.ownerProductInfo}>
+                    <Text style={styles.ownerProductName}>{product.name}</Text>
+                    <Text style={styles.ownerProductDetail}>{product.detail} · ₹{product.price}</Text>
+                  </View>
+                  <TouchableOpacity style={styles.ownerDeleteButton} onPress={() => removeProduct(product)}>
+                    <Text style={styles.ownerDeleteText}>Delete</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </ScrollView>
+            <TouchableOpacity style={styles.ownerSignOut} onPress={() => { setShowOwnerDashboard(false); signOut(); }}>
+              <Text style={styles.ownerSignOutText}>Sign out owner</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+      <Modal
         visible={showAdmin}
         transparent
         animationType="fade"
@@ -927,6 +978,28 @@ const styles = StyleSheet.create({
   bottomBadge: { position: 'absolute', right: -9, top: -3, minWidth: 14, height: 14, borderRadius: 7, backgroundColor: '#ffe500', alignItems: 'center', justifyContent: 'center' },
   bottomBadgeText: { color: '#28446d', fontSize: 8, fontWeight: '900' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(11, 25, 45, 0.52)', alignItems: 'center', justifyContent: 'center', padding: 18 },
+  ownerBackdrop: { flex: 1, backgroundColor: '#eef3f8', padding: 12, paddingTop: 28 },
+  ownerDashboard: { flex: 1, backgroundColor: 'white', borderRadius: 16, padding: 16 },
+  ownerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+  ownerEyebrow: { color: '#1769e0', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  ownerTitle: { color: '#182b45', fontSize: 22, fontWeight: '900', marginTop: 3 },
+  ownerClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#eef3f8', alignItems: 'center', justifyContent: 'center' },
+  ownerStats: { flexDirection: 'row', gap: 10, marginBottom: 12 },
+  ownerStat: { flex: 1, backgroundColor: '#edf4ff', borderRadius: 10, padding: 12 },
+  ownerStatValue: { color: '#1769e0', fontSize: 20, fontWeight: '900' },
+  ownerStatLabel: { color: '#687a92', fontSize: 10, marginTop: 2 },
+  ownerAddButton: { height: 44, borderRadius: 8, backgroundColor: '#1769e0', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  ownerAddButtonText: { color: 'white', fontSize: 13, fontWeight: '800' },
+  ownerProductList: { flex: 1 },
+  ownerProductRow: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#edf0f4', paddingVertical: 10 },
+  ownerProductEmoji: { fontSize: 25, width: 38, textAlign: 'center' },
+  ownerProductInfo: { flex: 1, marginHorizontal: 8 },
+  ownerProductName: { color: '#24344b', fontSize: 12, fontWeight: '800' },
+  ownerProductDetail: { color: '#8290a1', fontSize: 10, marginTop: 2 },
+  ownerDeleteButton: { borderRadius: 6, borderWidth: 1, borderColor: '#ffcaca', backgroundColor: '#fff2f2', paddingHorizontal: 9, paddingVertical: 7 },
+  ownerDeleteText: { color: '#c92a2a', fontSize: 9, fontWeight: '900' },
+  ownerSignOut: { height: 42, borderRadius: 8, borderWidth: 1, borderColor: '#dfe5ed', alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+  ownerSignOutText: { color: '#59697d', fontSize: 12, fontWeight: '800' },
   adminModal: { width: '100%', maxWidth: 420, backgroundColor: 'white', borderRadius: 18, padding: 24, shadowColor: '#0f2745', shadowOpacity: 0.2, shadowRadius: 24, elevation: 8 },
   authHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
   authInput: { height: 46, borderWidth: 1, borderColor: '#dfe5ed', borderRadius: 9, paddingHorizontal: 12, color: '#1e3047', fontSize: 13, marginBottom: 10, backgroundColor: '#fff' },
