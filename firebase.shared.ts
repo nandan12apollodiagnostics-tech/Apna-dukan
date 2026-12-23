@@ -15,7 +15,6 @@ import {
   getDocs,
   getFirestore,
   limit,
-  orderBy,
   query,
   serverTimestamp,
   Timestamp,
@@ -168,7 +167,6 @@ export function createFirebaseServices(auth: Auth) {
         const ordersQuery = query(
           collection(firestore, 'orders'),
           where('userId', '==', user.uid),
-          orderBy('createdAt', 'desc'),
           limit(10),
         );
         const result = await getDocs(ordersQuery);
@@ -185,7 +183,7 @@ export function createFirebaseServices(auth: Auth) {
             status: typeof data.status === 'string' ? data.status : '',
             createdAt,
           };
-        });
+        }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       } catch (error) {
         throw new Error(firebaseMessage(error));
       }
