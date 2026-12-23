@@ -400,7 +400,7 @@ export default function App() {
           ) : (
             <>
               <TouchableOpacity
-                style={styles.headerCart}
+                style={styles.mobileAccountButton}
                 onPress={() => {
                   if (authUser) signOut();
                   else { setAuthMode('signIn'); setAuthError(''); setShowAuth(true); }
@@ -408,6 +408,7 @@ export default function App() {
                 accessibilityLabel={authUser ? 'Sign out' : 'Sign in'}
               >
                 <Text style={styles.accountIcon}>♙</Text>
+                <Text style={styles.mobileAccountText}>{authUser ? 'Sign out' : 'Login'}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.headerCart}
@@ -781,6 +782,8 @@ const styles = StyleSheet.create({
   accountButton: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 5 },
   accountIcon: { color: 'white', fontSize: 21 },
   accountText: { color: 'white', fontSize: 13, fontWeight: '700' },
+  mobileAccountButton: { alignItems: 'center', justifyContent: 'center', minWidth: 42, paddingHorizontal: 3, paddingVertical: 4 },
+  mobileAccountText: { color: 'white', fontSize: 8, fontWeight: '800', marginTop: 1 },
   headerCart: { flexDirection: 'row', alignItems: 'center', gap: 7, padding: 5 },
   cartIcon: { fontSize: 23 },
   headerCartText: { color: 'white', fontSize: 13, fontWeight: '700' },
