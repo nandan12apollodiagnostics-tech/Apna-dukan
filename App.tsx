@@ -17,10 +17,14 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
   authenticate,
+  deleteProduct,
   ensureFreshAuthSession,
   loadOrders,
+  loadProducts,
   OrderRecord,
+  ProductRecord,
   saveOrder,
+  saveProduct,
   signOut as firebaseSignOut,
 } from './firebase';
 
@@ -38,7 +42,7 @@ type Product = {
 
 type CartItem = Product & { qty: number };
 
-const products: Product[] = [
+const defaultProducts: Product[] = [
   { id: '1', name: 'Aashirvaad Atta', detail: 'Whole wheat · 5 kg', price: 220, mrp: 265, category: 'राशन', emoji: '🌾', tint: '#fff2d6', offer: '17% OFF' },
   { id: '2', name: 'India Gate Basmati', detail: 'Classic rice · 5 kg', price: 399, mrp: 520, category: 'राशन', emoji: '🍚', tint: '#f5edff', offer: '23% OFF' },
   { id: '3', name: 'Amul Taaza Milk', detail: 'Fresh & creamy · 1 L', price: 60, mrp: 68, category: 'डेयरी', emoji: '🥛', tint: '#e8f4ff', offer: '12% OFF' },
@@ -79,7 +83,18 @@ export default function App() {
   const [recentOrders, setRecentOrders] = useState<OrderRecord[]>([]);
   const [ordersError, setOrdersError] = useState('');
   const [orderBusy, setOrderBusy] = useState(false);
+  const [products, setProducts] = useState<Product[]>(defaultProducts);
+  const [showAdmin, setShowAdmin] = useState(false);
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminName, setAdminName] = useState('');
+  const [adminDetail, setAdminDetail] = useState('');
+  const [adminPrice, setAdminPrice] = useState('');
+  const [adminMrp, setAdminMrp] = useState('');
+  const [adminCategory, setAdminCategory] = useState('राशन');
+  const [adminEmoji, setAdminEmoji] = useState('🛒');
 
+  const ownerEmail = (process.env.EXPO_PUBLIC_OWNER_EMAIL || 'kumarnandan251@gmail.com').trim().toLowerCase();
+  const isOwner = !!authUser?.email && authUser.email.trim().toLowerCase() === ownerEmail;
   const total = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   const itemCount = cart.reduce((sum, item) => sum + item.qty, 0);
   const payment = 'Cash on Delivery';
@@ -89,6 +104,18 @@ export default function App() {
     const matchesSearch = !query || `${product.name} ${product.detail} ${product.category}`.toLowerCase().includes(query);
     return matchesCategory && matchesSearch;
   });
+
+  useEffect(() => {
+    loadProducts()
+      .then(async (records: ProductRecord[]) => {
+        if (records.length > 0) {
+          setProducts(records);
+        }
+      })
+      .catch(() => {
+        setProducts(defaultProducts);
+      });
+  }, []);
 
   useEffect(() => {
     return onAuthStateChanged(auth, (user) => {
@@ -108,6 +135,33 @@ export default function App() {
         });
     });
   }, []);
+
+  useEffect(() => {
+    if (!isOwner || !authUser) return;
+    loadProducts()
+      .then(async (records: ProductRecord[]) => {
+        if (records.length === 0) {
+          const seeded = await Promise.all(defaultProducts.map((product) =>
+            saveProduct(authUser, {
+              name: product.name,
+              detail: product.detail,
+              price: product.price,
+              mrp: product.mrp,
+              category: product.category,
+              emoji: product.emoji,
+              tint: product.tint,
+              offer: product.offer,
+            }),
+          ));
+          setProducts(seeded);
+        } else {
+          setProducts(records);
+        }
+      })
+      .catch((error: unknown) => {
+        Alert.alert('Could not load products', error instanceof Error ? error.message : 'Please try again.');
+      });
+  }, [isOwner, authUser]);
 
   const add = (product: Product) => {
     setCart((current) => {
@@ -217,6 +271,68 @@ export default function App() {
     void firebaseSignOut().catch((error: unknown) => {
       Alert.alert('Could not sign out', error instanceof Error ? error.message : 'Please try again.');
     });
+  };
+
+  const addProduct = async () => {
+    const price = Number(adminPrice);
+    const mrp = Number(adminMrp);
+    if (!authUser || !isOwner) {
+      Alert.alert('Owner access only', 'Sign in with the owner account to manage products.');
+      return;
+    }
+    if (!adminName.trim() || !adminDetail.trim() || price <= 0 || mrp <= 0) {
+      Alert.alert('Complete item details', 'Name, detail, selling price and MRP are required.');
+      return;
+    }
+    setAdminBusy(true);
+    try {
+      const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+      const saved = await saveProduct(authUser, {
+        name: adminName.trim(),
+        detail: adminDetail.trim(),
+        price,
+        mrp,
+        category: adminCategory,
+        emoji: adminEmoji.trim() || '🛒',
+        tint: '#eef4ff',
+        offer: discount > 0 ? `${discount}% OFF` : 'BEST PRICE',
+      });
+      setProducts((current) => [saved, ...current]);
+      setAdminName('');
+      setAdminDetail('');
+      setAdminPrice('');
+      setAdminMrp('');
+      setAdminEmoji('🛒');
+      setShowAdmin(false);
+      Alert.alert('Item added', `${saved.name} is now live in the store.`);
+    } catch (error) {
+      Alert.alert('Could not add item', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const removeProduct = (product: Product) => {
+    if (!isOwner) return;
+    Alert.alert('Delete item?', `${product.name} will be removed from the store.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          void deleteProduct(product.id)
+            .then(() => {
+              setProducts((current) => current.filter((item) => item.id !== product.id));
+              if (cart.some((item) => item.id === product.id)) {
+                setCart((current) => current.filter((item) => item.id !== product.id));
+              }
+            })
+            .catch((error: unknown) => {
+              Alert.alert('Could not delete item', error instanceof Error ? error.message : 'Please try again.');
+            });
+        },
+      },
+    ]);
   };
 
   const jumpToTop = () => scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -400,7 +516,14 @@ export default function App() {
                 <Text style={styles.sectionEyebrow}>HANDPICKED FOR YOU</Text>
                 <Text style={styles.sectionTitle}>{search ? 'Search results' : category === 'सब' ? 'Popular near you' : category}</Text>
               </View>
-              <Text style={styles.resultCount}>{filteredProducts.length} products</Text>
+              <View style={styles.productSectionActions}>
+                {isOwner && (
+                  <TouchableOpacity style={styles.adminButton} onPress={() => setShowAdmin(true)}>
+                    <Text style={styles.adminButtonText}>＋ Add item</Text>
+                  </TouchableOpacity>
+                )}
+                <Text style={styles.resultCount}>{filteredProducts.length} products</Text>
+              </View>
             </View>
             {filteredProducts.length > 0 ? (
               <View style={styles.productGrid}>
@@ -413,6 +536,11 @@ export default function App() {
                         <TouchableOpacity style={styles.wishlist} onPress={() => Alert.alert('Saved for later', `${product.name} added to your wishlist.`)} accessibilityLabel={`Save ${product.name}`}>
                           <Text style={styles.wishlistIcon}>♡</Text>
                         </TouchableOpacity>
+                        {isOwner && (
+                          <TouchableOpacity style={styles.adminDeleteButton} onPress={() => removeProduct(product)} accessibilityLabel={`Delete ${product.name}`}>
+                            <Text style={styles.adminDeleteText}>Delete</Text>
+                          </TouchableOpacity>
+                        )}
                         <Text style={styles.productEmoji}>{product.emoji}</Text>
                       </View>
                       <View style={styles.productInfo}>
@@ -545,6 +673,30 @@ export default function App() {
         </View>
       )}
       <Modal
+        visible={showAdmin}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowAdmin(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.adminModal}>
+            <View style={styles.authHeader}>
+              <Text style={styles.authTitle}>Add store item</Text>
+              <TouchableOpacity onPress={() => setShowAdmin(false)}><Text style={styles.modalClose}>×</Text></TouchableOpacity>
+            </View>
+            <TextInput style={styles.authInput} placeholder="Item name" value={adminName} onChangeText={setAdminName} />
+            <TextInput style={styles.authInput} placeholder="Detail, e.g. 1 kg" value={adminDetail} onChangeText={setAdminDetail} />
+            <TextInput style={styles.authInput} placeholder="Selling price" value={adminPrice} onChangeText={setAdminPrice} keyboardType="decimal-pad" />
+            <TextInput style={styles.authInput} placeholder="MRP" value={adminMrp} onChangeText={setAdminMrp} keyboardType="decimal-pad" />
+            <TextInput style={styles.authInput} placeholder="Category: राशन, डेयरी, सब्ज़ी or फल" value={adminCategory} onChangeText={setAdminCategory} />
+            <TextInput style={styles.authInput} placeholder="Emoji" value={adminEmoji} onChangeText={setAdminEmoji} />
+            <TouchableOpacity style={[styles.authSubmit, adminBusy && styles.authSubmitDisabled]} onPress={() => void addProduct()} disabled={adminBusy}>
+              {adminBusy ? <ActivityIndicator color="white" /> : <Text style={styles.authSubmitText}>Add item</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+      <Modal
         visible={showAuth}
         transparent
         animationType="fade"
@@ -674,6 +826,9 @@ const styles = StyleSheet.create({
   categorySection: { marginTop: 27 },
   productsSection: { marginTop: 28 },
   sectionHeadingRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 13 },
+  productSectionActions: { alignItems: 'flex-end', gap: 6 },
+  adminButton: { backgroundColor: '#1769e0', borderRadius: 7, paddingHorizontal: 12, paddingVertical: 7 },
+  adminButtonText: { color: 'white', fontSize: 11, fontWeight: '800' },
   sectionEyebrow: { color: '#6f83a0', fontSize: 9, fontWeight: '800', letterSpacing: 1.15, marginBottom: 4 },
   sectionTitle: { color: '#182b45', fontSize: 20, fontWeight: '800', letterSpacing: -0.4 },
   categoryList: { gap: 12, paddingVertical: 3, paddingRight: 8 },
@@ -692,6 +847,8 @@ const styles = StyleSheet.create({
   offerText: { color: '#168042', fontSize: 9, fontWeight: '900' },
   wishlist: { position: 'absolute', top: 6, right: 8, width: 28, height: 28, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.82)', alignItems: 'center', justifyContent: 'center', zIndex: 1 },
   wishlistIcon: { color: '#738198', fontSize: 20, lineHeight: 22 },
+  adminDeleteButton: { position: 'absolute', left: 8, bottom: 8, backgroundColor: '#fff0f0', borderWidth: 1, borderColor: '#ffbcbc', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 5, zIndex: 2 },
+  adminDeleteText: { color: '#c92a2a', fontSize: 9, fontWeight: '900' },
   productEmoji: { fontSize: 67 },
   productInfo: { paddingHorizontal: 11, paddingTop: 10, paddingBottom: 11 },
   productCategory: { color: '#7c8a9b', fontSize: 9, fontWeight: '600' },
@@ -767,6 +924,9 @@ const styles = StyleSheet.create({
   bottomBadge: { position: 'absolute', right: -9, top: -3, minWidth: 14, height: 14, borderRadius: 7, backgroundColor: '#ffe500', alignItems: 'center', justifyContent: 'center' },
   bottomBadgeText: { color: '#28446d', fontSize: 8, fontWeight: '900' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(11, 25, 45, 0.52)', alignItems: 'center', justifyContent: 'center', padding: 18 },
+  adminModal: { width: '100%', maxWidth: 420, backgroundColor: 'white', borderRadius: 18, padding: 24, shadowColor: '#0f2745', shadowOpacity: 0.2, shadowRadius: 24, elevation: 8 },
+  authHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+  authInput: { height: 46, borderWidth: 1, borderColor: '#dfe5ed', borderRadius: 9, paddingHorizontal: 12, color: '#1e3047', fontSize: 13, marginBottom: 10, backgroundColor: '#fff' },
   authCard: { width: '100%', maxWidth: 420, backgroundColor: 'white', borderRadius: 18, padding: 24, position: 'relative', shadowColor: '#0f2745', shadowOpacity: 0.2, shadowRadius: 24, elevation: 8 },
   modalClose: { position: 'absolute', right: 12, top: 10, width: 32, height: 32, borderRadius: 17, backgroundColor: '#f1f4f8', alignItems: 'center', justifyContent: 'center', zIndex: 1 },
   modalCloseText: { color: '#63748a', fontSize: 24, lineHeight: 27 },
@@ -776,6 +936,7 @@ const styles = StyleSheet.create({
   authSubtitle: { color: '#8190a3', fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 18 },
   authError: { color: '#b33a3a', fontSize: 11, lineHeight: 16, marginBottom: 9 },
   authSubmit: { height: 44, borderRadius: 8, backgroundColor: '#1769e0', alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  authSubmitDisabled: { backgroundColor: '#91b5ec' },
   authSubmitText: { color: 'white', fontSize: 13, fontWeight: '800' },
   authSwitchRow: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', marginTop: 16 },
   authSwitchText: { color: '#7d8b9b', fontSize: 11 },

@@ -6,4 +6,14 @@ const services = createFirebaseServices(auth);
 
 export { firebaseApp, firestore };
 export type { OrderRecord } from './firebase.shared';
-export const { authenticate, ensureFreshAuthSession, loadOrders, saveOrder, signOut } = services;
+export type { ProductRecord } from './firebase.shared';
+export const {
+  authenticate,
+  deleteProduct,
+  ensureFreshAuthSession,
+  loadOrders,
+  loadProducts,
+  saveOrder,
+  saveProduct,
+  signOut,
+} = services;

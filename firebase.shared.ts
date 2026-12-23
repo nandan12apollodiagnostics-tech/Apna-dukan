@@ -10,6 +10,8 @@ import {
 import {
   addDoc,
   collection,
+  deleteDoc,
+  doc,
   getDocs,
   getFirestore,
   limit,
@@ -27,6 +29,18 @@ export type OrderRecord = {
   paymentMethod: string;
   status: string;
   createdAt: string;
+};
+
+export type ProductRecord = {
+  id: string;
+  name: string;
+  detail: string;
+  price: number;
+  mrp: number;
+  category: string;
+  emoji: string;
+  tint: string;
+  offer: string;
 };
 
 const config = {
@@ -172,6 +186,45 @@ export function createFirebaseServices(auth: Auth) {
             createdAt,
           };
         });
+      } catch (error) {
+        throw new Error(firebaseMessage(error));
+      }
+    },
+
+    loadProducts: async (): Promise<ProductRecord[]> => {
+      try {
+        const result = await getDocs(collection(firestore, 'products'));
+        return result.docs.map((document) => {
+          const data = document.data();
+          return {
+            id: document.id,
+            name: typeof data.name === 'string' ? data.name : '',
+            detail: typeof data.detail === 'string' ? data.detail : '',
+            price: typeof data.price === 'number' ? data.price : 0,
+            mrp: typeof data.mrp === 'number' ? data.mrp : 0,
+            category: typeof data.category === 'string' ? data.category : '',
+            emoji: typeof data.emoji === 'string' ? data.emoji : '🛒',
+            tint: typeof data.tint === 'string' ? data.tint : '#eef4ff',
+            offer: typeof data.offer === 'string' ? data.offer : '',
+          };
+        });
+      } catch (error) {
+        throw new Error(firebaseMessage(error));
+      }
+    },
+
+    saveProduct: async (user: User, product: Omit<ProductRecord, 'id'>): Promise<ProductRecord> => {
+      try {
+        const document = await addDoc(collection(firestore, 'products'), product);
+        return { id: document.id, ...product };
+      } catch (error) {
+        throw new Error(firebaseMessage(error));
+      }
+    },
+
+    deleteProduct: async (productId: string): Promise<void> => {
+      try {
+        await deleteDoc(doc(firestore, 'products', productId));
       } catch (error) {
         throw new Error(firebaseMessage(error));
       }
